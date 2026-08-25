@@ -48,12 +48,20 @@ export class RecognitionTranscriptBuffer {
       .sort(([left], [right]) => left - right)
       .map(([, segment]) => segment)
       .filter((segment) => segment.text);
-    const finalText = cleanText(ordered.filter((segment) => segment.isFinal).map((segment) => segment.text).join(' '));
-    const interimText = cleanText(ordered.filter((segment) => !segment.isFinal).map((segment) => segment.text).join(' '));
+
+    // Chromium may return a finalized prefix and an interim hypothesis that
+    // repeats that prefix: "open" + "open the calendar". Treat each segment
+    // as a revision/continuation, not blindly as new words.
+    const joinSegments = (segments) => segments.reduce(
+      (text, segment) => mergeCommandText(text, segment.text),
+      '',
+    );
+    const finalText = joinSegments(ordered.filter((segment) => segment.isFinal));
+    const interimText = joinSegments(ordered.filter((segment) => !segment.isFinal));
     return {
       finalText,
       interimText,
-      text: cleanText(`${finalText} ${interimText}`),
+      text: mergeCommandText(finalText, interimText),
     };
   }
 }

@@ -186,6 +186,32 @@ test('transcript buffer replaces interim hypotheses and preserves final text wit
     text: 'Ultron create a task for tomorrow',
   });
 
+  // Chrome can finalize a prefix, then repeat the final word at the beginning
+  // of the next interim result. This is the reported "open open open" path.
+  const repeatedPrefix = new RecognitionTranscriptBuffer();
+  snapshot = repeatedPrefix.update({
+    resultIndex: 0,
+    results: [
+      { 0: { transcript: 'Ultron open' }, isFinal: true, length: 1 },
+      { 0: { transcript: 'open the calendar' }, isFinal: false, length: 1 },
+    ],
+  });
+  assert.deepEqual(snapshot, {
+    finalText: 'Ultron open',
+    interimText: 'open the calendar',
+    text: 'Ultron open the calendar',
+  });
+
+  snapshot = repeatedPrefix.update({
+    resultIndex: 1,
+    results: [
+      { 0: { transcript: 'Ultron open' }, isFinal: true, length: 1 },
+      { 0: { transcript: 'open the calendar' }, isFinal: true, length: 1 },
+    ],
+  });
+  assert.equal(snapshot.finalText, 'Ultron open the calendar');
+  assert.equal(snapshot.text, 'Ultron open the calendar');
+
   assert.equal(
     mergeCommandText('create a task for tomorrow', 'for tomorrow at 9 AM'),
     'create a task for tomorrow at 9 AM',
