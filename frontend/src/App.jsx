@@ -18,6 +18,9 @@ export default function App() {
   const [activePersonality, setActivePersonality] = useState("ultron");
   const [personalitySaving, setPersonalitySaving] = useState(false);
   const [aiState, setAiState] = useState("idle");
+  // This reflects real Audio playback events, not a fixed UI timeout. Voice
+  // barge-in relies on this truthfully reaching useVoice through AppShell.
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [activityText, setActivityText] = useState("Connecting to the local Ultron backend…");
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState("");
@@ -356,6 +359,7 @@ export default function App() {
       try { audioRef.current.src = ""; } catch (_e) {}
       audioRef.current = null;
     }
+    setIsSpeaking(false);
   }, []);
 
   const speakResponse = async (text, personality = "ultron") => {
@@ -376,16 +380,20 @@ export default function App() {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      const releaseAudio = () => {
+        if (audioRef.current === audio) audioRef.current = null;
+        setIsSpeaking(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onplay = () => setIsSpeaking(true);
+      audio.onended = releaseAudio;
+      audio.onerror = releaseAudio;
       audioRef.current = audio;
-      await audio.play().catch(() => {});
-      audio.onended = () => {
-        if (audioRef.current === audio) audioRef.current = null;
-        URL.revokeObjectURL(url);
-      };
-      audio.onerror = () => {
-        if (audioRef.current === audio) audioRef.current = null;
-        URL.revokeObjectURL(url);
-      };
+      try {
+        await audio.play();
+      } catch (_error) {
+        releaseAudio();
+      }
     } catch (err) {
       addNotification('Voice unavailable', err.message || 'TTS playback failed.', 'medium');
     }
@@ -680,6 +688,8 @@ export default function App() {
         widgetState={widgetState}
         toggleWidget={toggleWidget}
         handleVoiceCommand={handleVoiceCommand}
+        isSpeaking={isSpeaking}
+        onVoiceWake={stopSpeaking}
         codingMode={codingMode}
         toggleCodingMode={toggleCodingMode}
         codingModeSaving={codingModeSaving}

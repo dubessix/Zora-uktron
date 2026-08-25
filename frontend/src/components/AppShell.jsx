@@ -37,6 +37,8 @@ export default function AppShell({
   widgetState,
   toggleWidget,
   handleVoiceCommand,
+  isSpeaking,
+  onVoiceWake,
   codingMode,
   toggleCodingMode,
   codingModeSaving,
@@ -72,10 +74,13 @@ export default function AppShell({
     ? providerEntries.map(([name, item]) => `${name.toUpperCase()}: ${item.configured ? 'configured' : 'not configured'}`).join(' · ')
     : providerLabel;
 
-  // Voice control: wake-word listening wired to the bottom mic toggle.
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  // Voice is armed for the full UI session. It remains on until the owner uses
+  // the mic control to turn it off; commands still require a wake word.
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
   const voice = useVoice({
     enabled: voiceEnabled,
+    isSpeaking: Boolean(isSpeaking),
+    onWake: () => onVoiceWake?.(),
     onCommand: (cmd) => {
       if (handleVoiceCommand) handleVoiceCommand(cmd);
     }
@@ -84,6 +89,21 @@ export default function AppShell({
   const handleMicToggle = () => {
     setVoiceEnabled((prev) => !prev);
   };
+
+  const voiceStatusLabel = {
+    VOICE_OFF: 'VOICE OFF',
+    STARTING: 'STARTING VOICE',
+    LISTENING: 'LISTENING',
+    WAKE_DETECTED: 'WAKE DETECTED',
+    CAPTURING_COMMAND: 'HEARING COMMAND',
+    WAITING_FOR_SILENCE: 'WAITING FOR SILENCE',
+    SENDING_COMMAND: 'SENDING COMMAND',
+    SPEAKING: 'SPEAKING',
+    CONVERSATION_LISTENING: 'CONVERSATION LISTENING',
+    CONVERSATION_RECONNECTING: 'RECONNECTING',
+    RECONNECTING: 'RECONNECTING',
+    ERROR: 'VOICE ERROR',
+  }[voice.voiceState] || aiState;
 
   return (
     <div
@@ -180,7 +200,7 @@ export default function AppShell({
           <div className="ultron-core-status absolute top-6 left-6 font-mono text-[9px] text-[#8B8B96] flex items-center gap-2 2xl:left-8 2xl:top-8 2xl:text-[10px]">
             <span>CORE STATUS:</span>
             <span className={`uppercase tracking-wider font-bold ${voice.wakeDetected ? accentText : "text-[#7DD3FC]"}`}>
-              {voice.wakeDetected ? "WAKED" : aiState}
+              {voiceEnabled ? voiceStatusLabel : aiState}
             </span>
           </div>
 
@@ -189,7 +209,7 @@ export default function AppShell({
             <BlobCanvas 
               aiState={voice.wakeDetected ? "wake_word_detected" : (voice.isListening ? "listening" : aiState)} 
               personality={activePersonality} 
-              amplitude={0.0}
+              amplitude={0}
             />
           </div>
 
@@ -243,7 +263,7 @@ export default function AppShell({
               </button>
             )}
 
-            {/* Mic icon — real wake-word listening toggle with pulse-ring effect */}
+            {/* Always-on wake-word microphone. It remains armed until this control is turned off. */}
             <button
               onClick={handleMicToggle}
               aria-label={voice.isListening ? "Stop voice listening" : "Enable voice listening"}
@@ -256,7 +276,7 @@ export default function AppShell({
                       : "text-emerald-400 border-emerald-400/40 bg-emerald-500/10"
                     : "border-white/[0.10] bg-white/[0.025] text-white/40 hover:border-white/20 hover:text-white/75"
               }`}
-              title={voice.voiceError || (voice.isListening ? "Listening for wake word... (click to stop)" : "Enable voice (click to start listening)")}
+              title={voice.voiceError || (voiceEnabled ? "Continuous listening is on. Say Ultron, then your command. Click to turn it off." : "Turn on continuous wake-word listening.")}
             >
               <Mic size={15} strokeWidth={1.8} aria-hidden="true" className={voice.isListening ? "animate-pulse" : ""} />
               {voice.isListening && (
@@ -265,10 +285,18 @@ export default function AppShell({
             </button>
           </div>
 
-          {/* Voice listening hint */}
-          {voice.isListening && (
+          {/* Browser-recognition status only. No second microphone stream is opened for UI effects. */}
+          {voiceEnabled && (
             <div className={`absolute bottom-6 right-6 text-[8px] font-mono uppercase tracking-widest ${isZora ? "text-pink-300/80" : "text-emerald-300/80"}`}>
-              {voice.wakeDetected ? "Wake word heard — speak your command..." : "Listening for wake word..."}
+              {voice.voiceState === 'RECONNECTING' || voice.voiceState === 'CONVERSATION_RECONNECTING'
+                ? 'Reconnecting voice recognition...'
+                : voice.wakeDetected
+                  ? 'Command mode — speak naturally...'
+                  : voice.isListening
+                    ? isSpeaking
+                      ? 'Speaking — say Ultron to interrupt...'
+                      : 'Listening — say Ultron...'
+                    : 'Starting microphone...'}
             </div>
           )}
           {voice.voiceError && (
